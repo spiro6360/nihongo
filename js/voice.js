@@ -33,9 +33,10 @@ function score(v){const n=v.name||'',k=kind(v);let s=30;
   if(/^ja[-_]JP$/i.test(v.lang))s+=2;
   return s}
 let cache=null;const subs=[];
+const BAD=new Set();// 이번 접속에서 재생에 실패한 온라인 음성 이름
 function all(){if(cache&&cache.length)return cache;let vs=[];
   try{vs=speechSynthesis.getVoices().filter(v=>/^ja/i.test(v.lang)||/日本語|Japanese/i.test(v.name))}catch(e){}
-  cache=vs.map(v=>({v,s:score(v),m:MALE.test(v.name)&&!/female/i.test(v.name)})).sort((a,b)=>b.s-a.s||a.m-b.m||a.v.name.localeCompare(b.v.name));
+  cache=vs.map(v=>({v,s:BAD.has(v.name)?3:score(v),m:MALE.test(v.name)&&!/female/i.test(v.name)})).sort((a,b)=>b.s-a.s||a.m-b.m||a.v.name.localeCompare(b.v.name));
   return cache}
 try{speechSynthesis.addEventListener('voiceschanged',()=>{cache=null;subs.forEach(f=>{try{f()}catch(e){}})})}catch(e){}
 try{speechSynthesis.getVoices()}catch(e){}
@@ -53,6 +54,33 @@ function quality(){const p=pick();if(!p)return 0;return p.s>=85?3:p.s>=50?2:1}
 const QL=['일본어 음성 없음','기계음에 가까운 음성','괜찮은 음성','자연스러운 원어민 음성'];
 function utter(text,o){o=o||{};const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';const v=o.voice||main();if(v)u.voice=v;
   u.rate=Math.max(.4,Math.min(2,(o.rate||.9)*rate()));if(o.pitch)u.pitch=o.pitch;return u}
+/* ---------- 크롬 보정 ----------
+   - cancel() 바로 뒤에 speak()하면 크롬(특히 Google 온라인 음성)이 소리를 안 내는 문제: 조금 뒤에 재생
+   - 엔진이 '일시 정지' 상태로 멈춰 있으면 resume()
+   - 온라인 음성은 15초쯤에서 끊기는 문제: 재생 중 10초마다 pause/resume
+   - 온라인 음성이 실패하면(인터넷 등) 이번 접속 동안은 기기 음성으로 바꿔서 한 번 더
+   - 재생 중인 문장을 붙잡아 둬서 끝남 이벤트가 사라지지 않게 */
+(function(){
+  if(!('speechSynthesis' in window)||window.__nhTTS)return;// 아이폰 앱은 자체 음성 엔진 사용
+  const ss=window.speechSynthesis;let rawSpeak,rawCancel;
+  try{rawSpeak=ss.speak.bind(ss);rawCancel=ss.cancel.bind(ss)}catch(e){return}
+  let lastCancel=0,timers=[],netNow=false;const live=new Set();
+  const localAlt=()=>{const L=all().filter(x=>x.v.localService!==false&&!BAD.has(x.v.name));return L.length?L[0].v:null};
+  ss.cancel=function(){lastCancel=Date.now();timers.forEach(clearTimeout);timers=[];netNow=false;try{rawCancel()}catch(e){}};
+  ss.speak=function(u){if(!u)return;
+    if(u.voice&&BAD.has(u.voice.name)){const a=localAlt();if(a)u.voice=a}
+    live.add(u);
+    u.addEventListener('start',()=>{netNow=!!(u.voice&&u.voice.localService===false)});
+    u.addEventListener('end',()=>{live.delete(u);netNow=false});
+    u.addEventListener('error',e=>{live.delete(u);netNow=false;const er=e&&e.error;
+      if(er==='interrupted'||er==='canceled'||u.__retry)return;
+      if(u.voice&&u.voice.localService===false){BAD.add(u.voice.name);cache=null;subs.forEach(f=>{try{f()}catch(x){}});
+        const a=localAlt();if(a){const r=new SpeechSynthesisUtterance(u.text);r.lang=u.lang;r.voice=a;r.rate=u.rate;r.pitch=u.pitch;r.volume=u.volume;r.__retry=true;ss.speak(r)}}});
+    const go=()=>{try{if(ss.paused)ss.resume()}catch(e){}rawSpeak(u)};
+    const wait=120-(Date.now()-lastCancel);
+    if(wait>0)timers.push(setTimeout(go,wait));else go()};
+  setInterval(()=>{if(netNow&&ss.speaking&&!ss.paused){try{ss.pause();ss.resume()}catch(e){}}},10000);
+})();
 function say(text,o){try{if(!('speechSynthesis' in window))return null;if(!(o&&o.queue))speechSynthesis.cancel();const u=utter(text,o);speechSynthesis.speak(u);return u}catch(e){return null}}
 
 /* 표 안의 일본어를 읽을 글자만 남기기: 한글·로마자·괄호 설명을 빼고, あ ア 처럼 같은 소리는 한 번만 */
@@ -76,16 +104,16 @@ function quick(q){if(q>=3)return'';
   const t=IS.ios?'지금은 아이폰 기본(압축) 음성이라 로봇처럼 들려요. 설정에서 <b>Kyoko·O-ren의 향상됨(또는 프리미엄)</b> 음성을 내려받으면 실제 일본인에 훨씬 가까워져요. 방법은 아래 안내를 보세요.'
    :IS.android?'<b>Google 음성 인식 및 합성</b> 엔진의 일본어 음성 데이터를 설치하면 자연스러워져요. 방법은 아래 안내를 보세요.'
    :IS.mac?'맥 설정에서 <b>Kyoko (향상됨)</b>·<b>O-ren (프리미엄)</b> 음성을 내려받으면 훨씬 자연스러워져요.'
-   :IS.win&&!IS.edge?'<b>이 책 링크를 Microsoft Edge 브라우저에서 열어 보세요.</b> Edge에서는 사람 목소리와 거의 같은 <b>Nanami·Keita Natural</b> 음성이 자동으로 쓰여요.'+(IS.app?' 지금처럼 앱 안에서 열면 윈도우 기본 음성(기계음)만 쓰여요.':' Chrome이라면 Google 日本語 음성이 쓰여요.')
+   :IS.win&&!IS.edge?'<b>사람 같은 목소리는 Microsoft Edge에서만 나와요.</b> Chrome에는 윈도우 기본 음성(기계음)과 Google 日本語 음성만 있고, Edge에는 사람 목소리와 거의 같은 <b>Nanami·Keita Natural</b> 음성이 있어요. 같은 주소를 Edge로 열고 홈 화면의 <b>자동 이어 하기</b>에 연결 코드를 넣으면 진행도도 그대로 이어져요.'+(IS.app?' 지금처럼 앱 안에서 열면 윈도우 기본 음성만 쓰여요.':'')
    :'더 자연스러운 음성을 쓰는 방법은 아래 안내를 보세요.';
   return `<div class="vquick">💡 ${t}</div>`}
 function panel(){
   let d=document.getElementById('vpanel');
   if(!d){d=document.createElement('dialog');d.id='vpanel';d.className='vpanel';d.setAttribute('aria-label','음성 설정');document.body.appendChild(d);
     d.addEventListener('click',e=>{if(e.target===d){d.close();return}
-      const b=e.target.closest('[data-vt]');if(b){const P=pair();const male=b.dataset.vt==='m';say(male?SAMPLE_M:SAMPLE,{voice:male?(P.male||P.fem):P.fem,pitch:male&&!P.male?.82:1});return}
+      const b=e.target.closest('[data-vt]');if(b){const P=pair();const male=b.dataset.vt==='m';const u=say(male?SAMPLE_M:SAMPLE,{voice:male?(P.male||P.fem):P.fem,pitch:male&&!P.male?.82:1});vstat(u);return}
       if(e.target.closest('.vclose'))d.close()});
-    d.addEventListener('change',e=>{if(e.target.id==='vsel'){LS.set('nh-voice',e.target.value);cache=null;draw();say(SAMPLE)}});
+    d.addEventListener('change',e=>{if(e.target.id==='vsel'){LS.set('nh-voice',e.target.value);cache=null;draw();vstat(say(SAMPLE))}});
     d.addEventListener('input',e=>{if(e.target.id==='vrate'){LS.set('nh-rate',+e.target.value);const o=d.querySelector('.vrv');if(o)o.textContent=(+e.target.value).toFixed(2)+'배'}});
     d.addEventListener('close',()=>{try{speechSynthesis.cancel()}catch(e){}});
     subs.push(()=>{if(d.open)draw()})}
@@ -98,11 +126,22 @@ function panel(){
     <label class="vlab" for="vrate">말하기 속도 <b class="vrv">${rate().toFixed(2)}배</b></label>
     <input id="vrate" type="range" min="0.6" max="1.3" step="0.05" value="${rate()}">
     <div class="kbtns" style="justify-content:flex-start;margin:10px 0 4px"><button type="button" class="kbtn pri" data-vt="f">▶ 들어 보기</button>${P.male?'<button type="button" class="kbtn" data-vt="m">▶ 남자 목소리</button>':''}</div>
+    <p class="vnote vstat" aria-live="polite" style="min-height:1.4em;font-weight:600"></p>
     <p class="vnote">대화 듣기에서는 여자·남자 목소리를 나눠 읽어요. ${P.male?'지금은 진짜 남자 목소리가 있어서 그대로 써요.':'남자 목소리가 없으면 같은 목소리의 높낮이만 바꿔요.'}</p>
     <h4 class="vh4">${q>=3?'더 좋은 목소리가 필요하면':'원어민처럼 자연스러운 음성으로 바꾸는 방법'}</h4>
     ${guideHtml()}
     <p class="vnote">음성은 기기·브라우저에 들어 있는 일본어 음성 합성으로 재생돼요. 같은 문장도 기기마다 목소리가 달라요. 일본 친구나 선생님의 실제 발음, NHK 뉴스·애니처럼 진짜 원어민 소리도 함께 들으면 가장 좋아요.</p>`}
   draw();if(d.showModal)d.showModal();else d.setAttribute('open','')}
+
+/* 들어 보기: 소리가 시작됐는지·실패했는지 창에 표시 (안 들릴 때 원인 찾기) */
+function vstat(u){const E=()=>document.querySelector('#vpanel .vstat')||{};if(!document.querySelector('#vpanel .vstat'))return;const el={set textContent(t){E().textContent=t},get textContent(){return E().textContent||''},get isConnected(){return !!document.querySelector('#vpanel .vstat')}};
+  if(!u){el.textContent='❌ 이 브라우저에서 음성을 재생하지 못했어요.';return}
+  let started=false;el.textContent='⏳ 재생 준비 중…';
+  u.addEventListener('start',()=>{started=true;el.textContent='▶ 재생 중 — '+(u.voice?u.voice.name:'기본 음성')});
+  u.addEventListener('end',()=>{if(started)el.textContent='✓ 재생 끝. 안 들렸다면 컴퓨터 소리와 탭 음소거(탭에 🔇)를 확인하세요.'});
+  u.addEventListener('error',e=>{const er=e&&e.error;if(er==='interrupted'||er==='canceled')return;
+    el.textContent=(u.voice&&u.voice.localService===false)?'⚠️ 온라인 음성('+u.voice.name+')이 실패해서 기기 음성으로 다시 읽어요.':'❌ 재생 실패('+(er||'오류')+'). 다른 목소리를 골라 보세요.'});
+  setTimeout(()=>{if(!started&&el.isConnected&&/준비/.test(el.textContent))el.textContent='⚠️ 소리가 시작되지 않아요. 한 번 더 눌러 보거나 위에서 다른 목소리를 골라 보세요.'},4000)}
 
 let warned=false;
 function warnOnce(){if(warned)return;warned=true;const q=quality();if(q>=2||LS.get('nh-vwarn',0)>=3)return;LS.set('nh-vwarn',LS.get('nh-vwarn',0)+1);
