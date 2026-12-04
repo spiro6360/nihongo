@@ -1,0 +1,39 @@
+# 책(index.html + js/)을 GitHub Pages에 올린다 → https://<계정>.github.io/nihongo/
+# 앱은 이 주소를 불러오므로, 여기서 책을 고치면 앱도 다시 설치 없이 바뀐다.
+name: Deploy book to Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["index.html", "js/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect book files
+        run: |
+          mkdir -p _site
+          cp index.html _site/
+          cp -R js _site/
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
