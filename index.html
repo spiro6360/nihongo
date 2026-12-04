@@ -357,6 +357,7 @@ a.kbtn.pri{color:#fff}
 <script>window.BOOK=[];</script>
 <script src="js/voice.js"></script>
 <script src="js/sync.js"></script>
+<script src="js/cloud.js"></script>
 <script src="js/p0.js"></script>
 <script src="js/p1.js"></script>
 <script src="js/p1b.js"></script>
@@ -472,11 +473,12 @@ function home(){
     <div><b>단계 시험</b>단계마다 30~60문항. JLPT뿐 아니라 EJU·漢検·BJT 같은 여러 시험 형식이 섞여 나와요. 전체 80% 이상, 모든 영역 70% 이상이면 통과하고 다음 단계가 열려요. 칠 때마다 문제가 새로 뽑혀요.</div>
     <div><b>이미 아는 단계라면</b>장을 다 읽지 않아도 시험을 바로 칠 수 있어요. 통과하면 바로 넘어가요.</div>
     <div><b>오답 노트</b>틀린 문제는 단계별로 모여요. 시험 화면에서 다시 풀고, 맞히면 빠져요.</div>
-    <div><b>진행도 저장</b><span id="syncSt">${esc(window.NHSYNC?NHSYNC.msg:'이 기기의 브라우저에 저장 중이에요.')}</span> 만일에 대비한 <a href="#" onclick="const d=document.getElementById('bkup');d.open=true;d.scrollIntoView({block:'center',behavior:'smooth'});return false">진행도 백업</a>도 있어요.</div>
+    <div><b>진행도 저장</b><span id="syncSt">${esc(window.NHCLOUD&&NHCLOUD.on?NHCLOUD.msg:window.NHSYNC?NHSYNC.msg:'이 기기의 브라우저에 저장 중이에요.')}</span> <a href="#" onclick="const d=document.getElementById('cloudp');if(d){d.open=true;d.scrollIntoView({block:'center',behavior:'smooth'})}return false">폰·컴퓨터 자동 이어 하기</a>, 만일에 대비한 <a href="#" onclick="const d=document.getElementById('bkup');d.open=true;d.scrollIntoView({block:'center',behavior:'smooth'});return false">진행도 백업</a>도 있어요.</div>
     <div><b>스피커·표 누르기·음성 설정</b>예문 옆 스피커나 표 안의 일본어를 누르면 발음이 나와요. 위쪽 🔊 버튼에서 가장 자연스러운 원어민 음성과 속도를 고를 수 있어요.</div>
    </div>
+   ${window.NHCLOUD?NHCLOUD.html():''}
    <details class="bkup" id="bkup"><summary>💾 진행도 백업·복원</summary>
-    <p>Claude 계정으로 연 화면에서는 진행도가 <b>계정에 자동 저장</b>돼서 폰·컴퓨터 어디서든 이어져요. 계정 저장을 쓸 수 없는 화면(로그아웃 상태 등)에서는 지금 쓰는 기기·브라우저에만 남아요. 만일에 대비해 가끔 백업 코드를 만들어 메모장·카톡 나에게 보내기 등에 붙여 두세요.</p>
+    <p>진행도는 이 기기에 자동 저장되고, 위의 <b>자동 이어 하기</b>를 켜면 폰·컴퓨터끼리 저절로 이어져요(Claude 아티팩트 화면은 Claude 계정에 저장). 만일에 대비해 가끔 백업 코드를 만들어 메모장·카톡 나에게 보내기 등에 붙여 두세요.</p>
     <div class="kbtns" style="justify-content:flex-start"><button type="button" class="kbtn pri" id="bkMake">백업 코드 만들기</button><button type="button" class="kbtn" id="bkFile">파일로 저장</button></div>
     <textarea id="bkOut" readonly rows="3" placeholder="여기에 백업 코드가 나와요" aria-label="백업 코드"></textarea>
     <p style="margin-top:14px"><b>복원하기</b> — 다른 기기에서 만든 백업 코드를 붙여 넣으면, 이 기기의 진행도가 그 내용으로 <u>바뀌어요</u>.</p>
@@ -497,7 +499,7 @@ function makeCode(){const json=JSON.stringify({app:'nihongo',v:1,date:new Date()
 function readCode(txt){txt=String(txt||'').trim();let json;
   if(txt.startsWith('NH1:'))json=decodeURIComponent(escape(atob(txt.slice(4).replace(/\s+/g,''))));else json=txt;
   const o=JSON.parse(json);if(!o||o.app!=='nihongo'||typeof o.data!=='object')throw new Error('형식');return o}
-function wireBackup(){const $=id=>document.getElementById(id);if(!$('bkup'))return;const msg=t=>{$('bkMsg').textContent=t};
+function wireBackup(){const $=id=>document.getElementById(id);if(window.NHCLOUD)NHCLOUD.wire();if(!$('bkup'))return;const msg=t=>{$('bkMsg').textContent=t};
   $('bkMake').onclick=()=>{const c=makeCode();$('bkOut').value=c;$('bkOut').select();
     const n=Object.keys(backupData()).length;
     (navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(c):Promise.reject()).then(()=>msg(`✓ 백업 코드를 복사했어요 (항목 ${n}개). 메모장 등에 붙여 두세요.`),()=>{try{document.execCommand('copy');msg(`✓ 백업 코드를 만들었어요 (항목 ${n}개). 복사가 안 됐다면 칸을 길게 눌러 전체 복사하세요.`)}catch(e){msg('백업 코드를 만들었어요. 칸을 길게 눌러 전체 복사하세요.')}})};
