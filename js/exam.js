@@ -7,11 +7,12 @@ const K=window.KDATA||{},EB=window.EXAMBANK||{},BOOK=window.BOOK;
 const PASS_T=.8,PASS_S=.7;
 
 const STAGES=[
- {id:'S0',name:'입문',lv:'가나와 발음',desc:'히라가나·가타카나를 바로 읽고, 장음·촉음·요음을 구별하는 단계.',
-  chapters:['start','kana'],
+ {id:'S0',name:'입문',lv:'가나·기초 개념',desc:'히라가나·가타카나와 발음, 일본어 문장의 뼈대(어순·조사·품사·활용·말투), 첫 인사·교실 표현과 기초 단어까지. N5 문법을 시작할 준비를 하는 단계.',
+  chapters:['start','kana','basic','first'],
   sec:[{k:'h',name:'히라가나',n:10,src:[['kana','h'],['kana','h'],['kanaword']]},
        {k:'k',name:'가타카나',n:10,src:[['kana','k'],['kataword'],['kataword']]},
-       {k:'p',name:'발음·표기',n:10,src:[['bank','p'],['ch',['kana']]]}]},
+       {k:'p',name:'발음·표기',n:10,src:[['bank','p'],['ch',['kana']]]},
+       {k:'b',name:'기초 개념·첫 표현',n:10,src:[['ch',['basic']],['ch',['first']]]}]},
  {id:'S1',name:'N5',lv:'기초 문법',desc:'명사·형용사·동사 문장, 조사, て형, 보통형, 활용 트레이닝. 일본어 뼈대를 세우는 단계.',
   chapters:['c1','c2','c3','c4','c5','c6','c7','drl1','lsn5','rdn5','vqn5','gqn5','kqn5','kn5'],
   sec:[{k:'g',name:'문법',n:15,src:[['bank','g'],['gq','N5:fk,so'],['ch',['c1','c2','c3','c4','c5','c6','c7']],['conj','n5'],['gq','N5:fk,so'],['tx','S1:g']]},
