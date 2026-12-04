@@ -7,7 +7,7 @@ function lisMount(root){
     el.innerHTML='<button class="pri" data-r="0.95">▶ 듣기</button><button data-r="0.72">천천히 듣기</button><button data-stop="1">■ 정지</button><small>여자·남자 목소리를 나눠 읽어요 (🔊 음성 설정에서 목소리 선택)</small>';
     el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
       try{if(!('speechSynthesis' in window))return;speechSynthesis.cancel();if(b.dataset.stop)return;const P=jaVoice(),R=window.JAVOICE?JAVOICE.rate():1;
-        lines.forEach(l=>{const u=new SpeechSynthesisUtterance(l.t);u.lang='ja-JP';u.rate=+b.dataset.r*R;let v=P.fem,p=l.who==='女'?(P.natural?1.05:1.35):l.who==='男'?(P.natural?.8:.7):1;if(l.who==='男'&&P.male){v=P.male;p=1}u.pitch=p;if(v)u.voice=v;speechSynthesis.speak(u)})}catch(err){}});
+        lines.forEach(l=>{const u=new SpeechSynthesisUtterance(l.t);u.lang='ja-JP';u.nhWho=l.who;u.rate=+b.dataset.r*R;let v=P.fem,p=l.who==='女'?(P.natural?1.05:1.35):l.who==='男'?(P.natural?.8:.7):1;if(l.who==='男'&&P.male){v=P.male;p=1}u.pitch=p;if(v)u.voice=v;speechSynthesis.speak(u)})}catch(err){}});
   });
 }
 window.LIS_MOUNT=lisMount;

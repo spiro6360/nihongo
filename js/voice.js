@@ -50,36 +50,91 @@ function pair(){const L=all(),p=pick();if(!p)return{fem:null,male:null,natural:f
   else{const m=L.find(x=>x.m&&x.s>=p.s-25);male=m?m.v:null}
   return{fem,male,natural:p.s>=70,all:L.map(x=>x.v)}}
 function rate(){const r=+LS.get('nh-rate',1);return r>=.5&&r<=1.5?r:1}
-function quality(){const p=pick();if(!p)return 0;return p.s>=85?3:p.s>=50?2:1}
+function quality(){if(srvOn())return 3;const p=pick();if(!p)return 0;return p.s>=85?3:p.s>=50?2:1}
 const QL=['일본어 음성 없음','기계음에 가까운 음성','괜찮은 음성','자연스러운 원어민 음성'];
-function utter(text,o){o=o||{};const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';const v=o.voice||main();if(v)u.voice=v;
+function utter(text,o){o=o||{};const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';if(o.who)u.nhWho=o.who;const v=o.voice||main();if(v)u.voice=v;
   u.rate=Math.max(.4,Math.min(2,(o.rate||.9)*rate()));if(o.pitch)u.pitch=o.pitch;return u}
-/* ---------- 크롬 보정 ----------
-   - cancel() 바로 뒤에 speak()하면 크롬(특히 Google 온라인 음성)이 소리를 안 내는 문제: 조금 뒤에 재생
-   - 엔진이 '일시 정지' 상태로 멈춰 있으면 resume()
-   - 온라인 음성은 15초쯤에서 끊기는 문제: 재생 중 10초마다 pause/resume
-   - 온라인 음성이 실패하면(인터넷 등) 이번 접속 동안은 기기 음성으로 바꿔서 한 번 더
-   - 재생 중인 문장을 붙잡아 둬서 끝남 이벤트가 사라지지 않게 */
+/* ---------- 서버 음성 (Azure 신경망: Nanami·Keita 등) ----------
+   - 진행도 서버(Supabase)의 tts 함수가 문장을 mp3로 만들어 주고, 한 번 만든 소리는 저장해 둬요.
+   - 먼저 저장된 파일 주소(빠름)를 시도하고, 없으면 함수가 새로 만들어요.
+   - 책 코드는 그대로 speechSynthesis.speak()를 부르고, 여기서 가로채서 mp3로 재생한 뒤 start/end 이벤트를 돌려줘요.
+   - 서버를 못 쓰면(인터넷·한도) 자동으로 기기 음성으로 읽어요. 음성 설정 창에서 끌 수도 있어요(nh-srv). */
+const TTS='https://pwbrpboubwjaimimbchl.supabase.co/functions/v1/tts';
+const TTSPUB='https://pwbrpboubwjaimimbchl.supabase.co/storage/v1/object/public/tts/v1/';
+const SV={f:'ja-JP-NanamiNeural',f2:'ja-JP-MayuNeural',m:'ja-JP-KeitaNeural',m2:'ja-JP-NaokiNeural',c:'ja-JP-AoiNeural',n:'ja-JP-ShioriNeural'};
+const WHO={'女':'f','女2':'f2','男':'m','男2':'m2','子':'c','ナ':'n'};
+const JA=/[\u3040-\u30ff\u3400-\u9fff]/;
+const SRV={ok:null,fails:0};// ok: null=확인 중, true=사용 가능, false=못 씀
+function srvOn(){return LS.get('nh-srv',true)!==false&&SRV.ok===true}
+function changed(){cache=null;subs.forEach(f=>{try{f()}catch(x){}})}
+(function ping(){let c=null;try{c=sessionStorage.getItem('nh~tts')}catch(e){}
+  if(c==='1'||c==='0'){SRV.ok=c==='1';return}
+  fetch(TTS+'?ping=1',{cache:'no-store'}).then(r=>r.json()).then(j=>{SRV.ok=!!j.ok}).catch(()=>{SRV.ok=false})
+    .then(()=>{try{sessionStorage.setItem('nh~tts',SRV.ok?'1':'0')}catch(e){}changed()})})();
+const normT=t=>String(t||'').replace(/\{[^}]*\}/g,'').replace(/\s+/g,' ').trim();
+async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+function whoOf(u){if(u.nhWho&&WHO[u.nhWho])return WHO[u.nhWho];if(u.voice&&MALE.test(u.voice.name)&&!/female/i.test(u.voice.name))return 'm';if(u.pitch&&u.pitch<.9)return 'm';if(u.pitch&&u.pitch>1.25)return 'c';return 'f'}
+function fire(u,type,err){
+  if(typeof u.dispatchEvent==='function'){try{u.dispatchEvent(type==='error'?new SpeechSynthesisErrorEvent('error',{utterance:u,error:err||'interrupted'}):new SpeechSynthesisEvent(type,{utterance:u}));return}catch(e){}}
+  const e={type,utterance:u,target:u,error:err,charIndex:0,elapsedTime:0};
+  try{if(typeof u['on'+type]==='function')u['on'+type](e)}catch(x){}
+  ((u._l&&u._l[type])||[]).slice().forEach(f=>{try{f.call(u,e)}catch(x){}})}
+
 (function(){
-  if(!('speechSynthesis' in window)||window.__nhTTS)return;// 아이폰 앱은 자체 음성 엔진 사용
-  const ss=window.speechSynthesis;let rawSpeak,rawCancel;
+  if(!('speechSynthesis' in window))return;
+  const ss=window.speechSynthesis,APPV=!!window.__nhTTS;// 아이폰 앱: 기기 음성은 앱의 음성 엔진
+  let rawSpeak,rawCancel;
   try{rawSpeak=ss.speak.bind(ss);rawCancel=ss.cancel.bind(ss)}catch(e){return}
-  let lastCancel=0,timers=[],netNow=false;const live=new Set();
+
+  /* --- 기기 음성 경로 (크롬 보정 포함) ---
+     cancel() 바로 뒤 speak()가 묻히는 크롬 문제는 조금 뒤에 재생, 멈춘 엔진은 resume,
+     온라인 음성 15초 끊김은 10초마다 pause/resume, 온라인 음성 실패 시 기기 음성으로 한 번 더 */
+  let lastCancel=0,timers=[],netNow=false;
   const localAlt=()=>{const L=all().filter(x=>x.v.localService!==false&&!BAD.has(x.v.name));return L.length?L[0].v:null};
-  ss.cancel=function(){lastCancel=Date.now();timers.forEach(clearTimeout);timers=[];netNow=false;try{rawCancel()}catch(e){}};
-  ss.speak=function(u){if(!u)return;
+  function localSpeak(u){
+    if(APPV){rawSpeak(u);return}
     if(u.voice&&BAD.has(u.voice.name)){const a=localAlt();if(a)u.voice=a}
-    live.add(u);
     u.addEventListener('start',()=>{netNow=!!(u.voice&&u.voice.localService===false)});
-    u.addEventListener('end',()=>{live.delete(u);netNow=false});
-    u.addEventListener('error',e=>{live.delete(u);netNow=false;const er=e&&e.error;
+    u.addEventListener('end',()=>{netNow=false});
+    u.addEventListener('error',e=>{netNow=false;const er=e&&e.error;
       if(er==='interrupted'||er==='canceled'||u.__retry)return;
-      if(u.voice&&u.voice.localService===false){BAD.add(u.voice.name);cache=null;subs.forEach(f=>{try{f()}catch(x){}});
-        const a=localAlt();if(a){const r=new SpeechSynthesisUtterance(u.text);r.lang=u.lang;r.voice=a;r.rate=u.rate;r.pitch=u.pitch;r.volume=u.volume;r.__retry=true;ss.speak(r)}}});
+      if(u.voice&&u.voice.localService===false){BAD.add(u.voice.name);changed();
+        const a=localAlt();if(a){const r=new SpeechSynthesisUtterance(u.text);r.lang=u.lang;r.voice=a;r.rate=u.rate;r.pitch=u.pitch;r.volume=u.volume;r.__retry=true;localSpeak(r)}}});
     const go=()=>{try{if(ss.paused)ss.resume()}catch(e){}rawSpeak(u)};
     const wait=120-(Date.now()-lastCancel);
-    if(wait>0)timers.push(setTimeout(go,wait));else go()};
-  setInterval(()=>{if(netNow&&ss.speaking&&!ss.paused){try{ss.pause();ss.resume()}catch(e){}}},10000);
+    if(wait>0)timers.push(setTimeout(go,wait));else go()}
+  if(!APPV)setInterval(()=>{if(netNow&&ss.speaking&&!ss.paused){try{ss.pause();ss.resume()}catch(e){}}},10000);
+
+  /* --- 서버 음성 경로 --- */
+  if(typeof Audio!=='function'){ss.cancel=function(){lastCancel=Date.now();timers.forEach(clearTimeout);timers=[];try{rawCancel()}catch(e){}};ss.speak=function(u){if(u)localSpeak(u)};return}
+  const Q=[],au=new Audio();let cur=null,tok=0;au.preload='auto';
+  function next(){if(cur)return;const u=Q.shift();if(!u)return;cur=u;const my=++tok;
+    const vk=whoOf(u),t=normT(u.text);
+    sha(SV[vk]+'|'+t).catch(()=>null).then(h=>{if(my!==tok)return;
+      const urls=[];if(h)urls.push(TTSPUB+vk+'/'+h+'.mp3');urls.push(TTS+'?v='+vk+'&t='+encodeURIComponent(t));
+      play(u,urls,my)})}
+  function play(u,urls,my){const src=urls.shift();if(!src){fail(my);return}
+    au.onplaying=()=>{if(my!==tok||u.__st)return;u.__st=1;fire(u,'start');warm()};
+    au.onended=()=>{if(my!==tok)return;cur=null;SRV.fails=0;fire(u,'end');next()};
+    au.onerror=()=>{if(my!==tok)return;play(u,urls,my)};
+    const r=Math.max(.5,Math.min(2,+u.rate||1));
+    au.src=src;au.defaultPlaybackRate=r;au.playbackRate=r;au.volume=u.volume==null?1:+u.volume;
+    try{au.preservesPitch=true;au.webkitPreservesPitch=true}catch(e){}
+    const p=au.play();if(p&&p.catch)p.catch(err=>{if(my!==tok)return;if(err&&err.name==='NotAllowedError')fail(my)})}
+  // 서버가 안 되면 남은 문장을 기기 음성으로 (두 번 연속 실패하면 이번 접속 동안 기기 음성)
+  function fail(my){if(my!==tok)return;const rest=[cur,...Q.splice(0)].filter(Boolean);cur=null;
+    if(++SRV.fails>=2){SRV.ok=false;try{sessionStorage.setItem('nh~tts','0')}catch(e){}changed()}
+    rest.forEach(x=>{x.__srvfail=1;localSpeak(x)})}
+  // 다음 문장을 미리 만들어 두기 (대화 듣기에서 끊김 줄이기)
+  function warm(){const n=Q[0];if(!n)return;const t=normT(n.text);if(!JA.test(t))return;
+    fetch(TTS+'?v='+whoOf(n)+'&t='+encodeURIComponent(t)).then(r=>r.blob()).catch(()=>{})}
+  function srvCancel(){tok++;const c=cur;cur=null;Q.splice(0);try{au.pause();au.removeAttribute('src');au.load()}catch(e){}if(c)fire(c,'error','interrupted')}
+
+  ss.cancel=function(){lastCancel=Date.now();timers.forEach(clearTimeout);timers=[];netNow=false;srvCancel();try{rawCancel()}catch(e){}};
+  ss.speak=function(u){if(!u)return;
+    if(srvOn()&&JA.test(normT(u.text))){u.__srv=1;Q.push(u);next();return}
+    localSpeak(u)};
+  window.__nhSrv={state:()=>SRV.ok,on:srvOn};
 })();
 function say(text,o){try{if(!('speechSynthesis' in window))return null;if(!(o&&o.queue))speechSynthesis.cancel();const u=utter(text,o);speechSynthesis.speak(u);return u}catch(e){return null}}
 
@@ -111,21 +166,23 @@ function panel(){
   let d=document.getElementById('vpanel');
   if(!d){d=document.createElement('dialog');d.id='vpanel';d.className='vpanel';d.setAttribute('aria-label','음성 설정');document.body.appendChild(d);
     d.addEventListener('click',e=>{if(e.target===d){d.close();return}
-      const b=e.target.closest('[data-vt]');if(b){const P=pair();const male=b.dataset.vt==='m';const u=say(male?SAMPLE_M:SAMPLE,{voice:male?(P.male||P.fem):P.fem,pitch:male&&!P.male?.82:1});vstat(u);return}
+      const b=e.target.closest('[data-vt]');if(b){const P=pair();const male=b.dataset.vt==='m';const u=say(male?SAMPLE_M:SAMPLE,{voice:male?(P.male||P.fem):P.fem,pitch:male&&!P.male?.82:1,who:male?'男':'女'});vstat(u);return}
       if(e.target.closest('.vclose'))d.close()});
-    d.addEventListener('change',e=>{if(e.target.id==='vsel'){LS.set('nh-voice',e.target.value);cache=null;draw();vstat(say(SAMPLE))}});
+    d.addEventListener('change',e=>{if(e.target.id==='vsrv'){LS.set('nh-srv',e.target.checked);if(e.target.checked&&SRV.ok===false){SRV.ok=null;SRV.fails=0;try{sessionStorage.removeItem('nh~tts')}catch(x){}fetch(TTS+'?ping=1',{cache:'no-store'}).then(r=>r.json()).then(j=>{SRV.ok=!!j.ok}).catch(()=>{SRV.ok=false}).then(()=>{try{sessionStorage.setItem('nh~tts',SRV.ok?'1':'0')}catch(x){}changed()})}cache=null;draw();vstat(say(SAMPLE));return}
+      if(e.target.id==='vsel'){LS.set('nh-voice',e.target.value);cache=null;draw();vstat(say(SAMPLE))}});
     d.addEventListener('input',e=>{if(e.target.id==='vrate'){LS.set('nh-rate',+e.target.value);const o=d.querySelector('.vrv');if(o)o.textContent=(+e.target.value).toFixed(2)+'배'}});
     d.addEventListener('close',()=>{try{speechSynthesis.cancel()}catch(e){}});
     subs.push(()=>{if(d.open)draw()})}
   function draw(){const L=all(),p=pick(),q=quality(),P=pair();
     d.innerHTML=`<div class="vhd"><b>🔊 일본어 음성 설정</b><button type="button" class="vclose" aria-label="닫기">✕</button></div>
-    <div class="vq q${q}"><span class="vdot"></span><div><b>${QL[q]}</b><small>${p?esc(p.v.name)+(KL[kind(p.v)]&&!/[(（]/.test(p.v.name)?' ('+KL[kind(p.v)]+')':''):'이 기기·브라우저에서 일본어 음성을 찾지 못했어요. 아래 안내대로 일본어 음성을 설치해 주세요.'}</small></div></div>
-    ${quick(q)}
+    ${srvBox()}
+    <div class="vq q${q}"><span class="vdot"></span><div><b>${srvOn()?'자연스러운 원어민 음성 (서버)':QL[q]}</b><small>${srvOn()?'여자 Nanami · 남자 Keita (Microsoft 신경망 음성). 아래는 서버를 못 쓸 때 쓰는 기기 음성이에요: '+(p?esc(p.v.name):'없음'):p?esc(p.v.name)+(KL[kind(p.v)]&&!/[(（]/.test(p.v.name)?' ('+KL[kind(p.v)]+')':''):'이 기기·브라우저에서 일본어 음성을 찾지 못했어요. 아래 안내대로 일본어 음성을 설치해 주세요.'}</small></div></div>
+    ${srvOn()?'':quick(q)}
     ${L.length?`<label class="vlab" for="vsel">목소리 고르기 <small>(★이 많을수록 자연스러워요)</small></label>
     <select id="vsel">${L.map(x=>`<option value="${esc(vid(x.v))}"${p&&x.v===p.v?' selected':''}>${x.s>=85?'★★★':x.s>=50?'★★':'★'} ${x.m?'남':'여'} · ${esc(x.v.name)}${KL[kind(x.v)]&&!/[(（]/.test(x.v.name)?' ('+KL[kind(x.v)]+')':''}${x.v.localService===false?' (온라인)':''}</option>`).join('')}</select>`:''}
     <label class="vlab" for="vrate">말하기 속도 <b class="vrv">${rate().toFixed(2)}배</b></label>
     <input id="vrate" type="range" min="0.6" max="1.3" step="0.05" value="${rate()}">
-    <div class="kbtns" style="justify-content:flex-start;margin:10px 0 4px"><button type="button" class="kbtn pri" data-vt="f">▶ 들어 보기</button>${P.male?'<button type="button" class="kbtn" data-vt="m">▶ 남자 목소리</button>':''}</div>
+    <div class="kbtns" style="justify-content:flex-start;margin:10px 0 4px"><button type="button" class="kbtn pri" data-vt="f">▶ 들어 보기</button>${P.male||srvOn()?'<button type="button" class="kbtn" data-vt="m">▶ 남자 목소리</button>':''}</div>
     <p class="vnote vstat" aria-live="polite" style="min-height:1.4em;font-weight:600"></p>
     <p class="vnote">대화 듣기에서는 여자·남자 목소리를 나눠 읽어요. ${P.male?'지금은 진짜 남자 목소리가 있어서 그대로 써요.':'남자 목소리가 없으면 같은 목소리의 높낮이만 바꿔요.'}</p>
     <h4 class="vh4">${q>=3?'더 좋은 목소리가 필요하면':'원어민처럼 자연스러운 음성으로 바꾸는 방법'}</h4>
@@ -133,11 +190,14 @@ function panel(){
     <p class="vnote">음성은 기기·브라우저에 들어 있는 일본어 음성 합성으로 재생돼요. 같은 문장도 기기마다 목소리가 달라요. 일본 친구나 선생님의 실제 발음, NHK 뉴스·애니처럼 진짜 원어민 소리도 함께 들으면 가장 좋아요.</p>`}
   draw();if(d.showModal)d.showModal();else d.setAttribute('open','')}
 
+function srvBox(){const on=LS.get('nh-srv',true)!==false,st=SRV.ok;
+  const t=!on?'꺼져 있어요. 기기 음성으로 읽어요.':st===true?'✓ 사용 중 — 처음 듣는 문장은 0.5초쯤 걸리고, 그다음부터는 바로 나와요.':st===null?'⏳ 서버에 연결하는 중…':'⚠️ 지금은 서버 음성을 쓸 수 없어서 기기 음성으로 읽어요(인터넷·서버 설정 확인).';
+  return `<label class="vsrv" style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0;cursor:pointer"><input type="checkbox" id="vsrv"${on?' checked':''} style="margin-top:4px;width:18px;height:18px"><span><b>🌸 자연스러운 서버 음성 (Nanami·Keita)</b><small style="display:block;opacity:.8;margin-top:2px">${t}</small></span></label>`}
 /* 들어 보기: 소리가 시작됐는지·실패했는지 창에 표시 (안 들릴 때 원인 찾기) */
 function vstat(u){const E=()=>document.querySelector('#vpanel .vstat')||{};if(!document.querySelector('#vpanel .vstat'))return;const el={set textContent(t){E().textContent=t},get textContent(){return E().textContent||''},get isConnected(){return !!document.querySelector('#vpanel .vstat')}};
   if(!u){el.textContent='❌ 이 브라우저에서 음성을 재생하지 못했어요.';return}
   let started=false;el.textContent='⏳ 재생 준비 중…';
-  u.addEventListener('start',()=>{started=true;el.textContent='▶ 재생 중 — '+(u.voice?u.voice.name:'기본 음성')});
+  u.addEventListener('start',()=>{started=true;el.textContent='▶ 재생 중 — '+(u.__srv&&!u.__srvfail?'서버 음성 '+SV[whoOf(u)].replace('ja-JP-','').replace('Neural',''):(u.voice?u.voice.name:'기본 음성'))});
   u.addEventListener('end',()=>{if(started)el.textContent='✓ 재생 끝. 안 들렸다면 컴퓨터 소리와 탭 음소거(탭에 🔇)를 확인하세요.'});
   u.addEventListener('error',e=>{const er=e&&e.error;if(er==='interrupted'||er==='canceled')return;
     el.textContent=(u.voice&&u.voice.localService===false)?'⚠️ 온라인 음성('+u.voice.name+')이 실패해서 기기 음성으로 다시 읽어요.':'❌ 재생 실패('+(er||'오류')+'). 다른 목소리를 골라 보세요.'});

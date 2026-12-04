@@ -316,7 +316,7 @@ function play(lines,rate,btn){
   const my=++token;curBtn=btn;if(btn)btn.classList.add('on');
   const V=voices();let i=0;
   const step=()=>{if(my!==token)return;if(i>=lines.length){if(btn)btn.classList.remove('on');curBtn=null;return}
-    const l=lines[i++],u=new SpeechSynthesisUtterance(l.t);u.lang='ja-JP';
+    const l=lines[i++],u=new SpeechSynthesisUtterance(l.t);u.lang='ja-JP';u.nhWho=l.who;
     const isM=l.who==='男'||l.who==='男2';
     // 자연스러운(신경망) 음성은 높낮이를 크게 바꾸면 오히려 어색해져서 폭을 줄인다
     let pitch=(V.natural?{女:1,女2:1.1,男:.8,男2:.9,子:1.3,ナ:1}:{女:1.3,女2:1.12,男:.72,男2:.9,子:1.6,ナ:1})[l.who]||1;
