@@ -40,7 +40,7 @@ function all(){if(cache&&cache.length)return cache;let vs=[];
 try{speechSynthesis.addEventListener('voiceschanged',()=>{cache=null;subs.forEach(f=>{try{f()}catch(e){}})})}catch(e){}
 try{speechSynthesis.getVoices()}catch(e){}
 const vid=v=>v.voiceURI||v.name;
-function pick(){const L=all(),want=LS.get('nh-voice','');return (want&&(L.find(x=>vid(x.v)===want)||L.find(x=>x.v.name===want)))||L[0]||null}
+function pick(){const L=all(),want=LS.get('nh-voice','');return (want&&(L.find(x=>vid(x.v)===want)||L.find(x=>x.v.name===want||x.v.name.startsWith(want+' ('))))||L[0]||null}
 function main(){const p=pick();return p?p.v:null}
 /* 대화용 여자·남자 목소리 짝: 품질이 비슷한 것끼리만 묶는다(자연스러운 목소리와 기계음이 섞이지 않게) */
 function pair(){const L=all(),p=pick();if(!p)return{fem:null,male:null,natural:false,all:[]};

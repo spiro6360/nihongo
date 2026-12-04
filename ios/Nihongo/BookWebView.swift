@@ -20,8 +20,12 @@ struct BookWebView: UIViewRepresentable {
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default()   // 진행도를 기기에 계속 보관
         config.userContentController.add(context.coordinator, name: "nhApp")
+        // 일본어 읽어 주기는 아이폰 음성 엔진으로 (내려받은 향상됨·프리미엄 음성 사용)
+        config.userContentController.add(context.coordinator, name: "nhTTS")
+        config.userContentController.addUserScript(TTSBridge.userScript())
 
         let web = WKWebView(frame: .zero, configuration: config)
+        context.coordinator.tts.webView = web
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
         web.isOpaque = false
@@ -56,11 +60,14 @@ struct BookWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
         web.configuration.userContentController.removeScriptMessageHandler(forName: "nhApp")
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "nhTTS")
+        coordinator.tts.handle(["cmd": "cancel"])
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         var parent: BookWebView
         var lastToken = 0
+        let tts = TTSBridge()
         init(_ parent: BookWebView) { self.parent = parent }
 
         @objc func openSettings(_ g: UILongPressGestureRecognizer) {
@@ -70,6 +77,7 @@ struct BookWebView: UIViewRepresentable {
         // ---- 웹 → 앱 메시지
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
+            if message.name == "nhTTS" { tts.handle(body); return }
             switch cmd {
             case "save":
                 let name = (body["name"] as? String ?? "nihongo-backup.txt").replacingOccurrences(of: "/", with: "_")
