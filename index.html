@@ -386,7 +386,7 @@ a.kbtn.pri{color:#fff}
 .mtoc a{color:var(--ink);text-decoration:none}.mtoc a:hover{color:var(--acc);text-decoration:underline}
 .mtoc li.q a{color:var(--sakura);font-weight:700}
 #body h2[data-n]::before{content:attr(data-n);width:auto;min-width:26px;height:26px;border-radius:8px;background:var(--board);color:#fff;font-size:15px;font-weight:800;display:inline-grid;place-items:center;padding:0 6px;box-sizing:border-box;vertical-align:3px}
-#body h2,#body .box{scroll-margin-top:80px}
+#body h2,#body .box,#body .oneline{scroll-margin-top:80px}
 .flash{animation:flash 1.4s ease}
 @keyframes flash{0%,40%{background:var(--sakura-bg)}100%{background:transparent}}
 .box.flash{animation:none;outline:3px solid var(--sakura);outline-offset:2px}
@@ -402,6 +402,29 @@ a.kbtn.pri{color:#fff}
 .msbar{height:8px;background:var(--line);border-radius:9px;overflow:hidden}.msbar i{display:block;height:100%;background:var(--green);transition:width .3s}
 #rprog{position:fixed;left:0;right:0;top:0;height:3px;z-index:30;pointer-events:none}#rprog i{display:block;height:100%;width:0;background:var(--sakura)}
 @media(max-width:700px){.flow ol{grid-template-columns:1fr 1fr}.flow li:nth-child(2)::after{display:none}.guide{grid-template-columns:1fr}.mtoc ol{columns:1}.steps{margin-left:12px;padding-left:18px}.stn{left:-33px;width:26px;height:26px;font-size:13px}.part.cur{padding:14px 12px 18px}}
+/* 🧩 진짜 어려운 것 쉽게 풀기 */
+.box.easy{background:color-mix(in srgb,var(--blue-bg) 60%,var(--bg));border:2px solid color-mix(in srgb,var(--blue) 35%,transparent)}.easy>b:first-child{color:var(--blue);font-size:16.5px}
+.pic{font-size:15.5px;line-height:1.75;background:var(--bg);border-radius:10px;padding:10px 14px;margin:8px 0}
+.pic::before{content:"🖼️ 비유로 보면";display:block;font-weight:800;font-size:13px;color:var(--mute);margin-bottom:2px}
+.dflow{list-style:none;counter-reset:df;margin:12px 0;padding:0}
+.dflow>li{counter-increment:df;position:relative;border:1px solid var(--line);border-radius:12px;padding:10px 14px 10px 50px;margin:0 0 14px;background:var(--bg);line-height:1.6}
+.dflow>li::before{content:"Q" counter(df);position:absolute;left:12px;top:10px;width:28px;height:28px;border-radius:50%;background:var(--board);color:#fff;font-weight:800;font-size:12.5px;display:grid;place-items:center}
+.dflow>li:not(:last-child)::after{content:"↓ 아니면";position:absolute;left:12px;bottom:-15px;font-size:11.5px;font-weight:700;color:var(--mute);background:var(--bg);padding:0 4px}
+.dflow>li>b{display:block}.dflow .y{display:block;color:var(--green);font-weight:700}.dflow .y::before{content:"✔ 그렇다면 → "}
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.vs>div{border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:var(--bg);line-height:1.65}
+.vs>div>b:first-child{display:block;font-size:18px;color:var(--acc);margin-bottom:2px}
+.vs p{margin:4px 0}
+.xng,.xok{margin:4px 0;padding:6px 12px;border-radius:8px;line-height:1.6}
+.xng{background:color-mix(in srgb,#e5484d 10%,var(--bg))}.xng::before{content:"❌ "}
+.xok{background:var(--green-bg)}.xok::before{content:"⭕ "}
+.oneline{margin:14px 0 4px;padding:10px 14px;border-radius:10px;background:var(--board);color:#fff;line-height:1.6}
+.oneline>b:first-child{margin-right:8px;color:#ffe9a8}
+.ezstep{counter-reset:es;list-style:none;padding:0;margin:10px 0}
+.ezstep>li{counter-increment:es;position:relative;padding:4px 0 8px 40px;line-height:1.65}
+.ezstep>li::before{content:counter(es);position:absolute;left:0;top:3px;width:28px;height:28px;border-radius:8px;background:var(--sakura);color:#fff;font-weight:800;display:grid;place-items:center;font-size:14px}
+.mtoc li.ez a{color:var(--blue);font-weight:700}
+@media(max-width:600px){.vs{grid-template-columns:1fr}}
 @media(max-width:420px){.tgt{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -621,12 +644,13 @@ function enhance(c,body){
   hs.forEach((h,k)=>{h.id='sec'+(k+1);h.dataset.n=k+1});
   const isQ=h=>/연습 문제|확인 문제|퀴즈/.test(h.textContent);
   if(hs.length>=3){const mt=document.getElementById('mtoc');
-    mt.innerHTML=`<details class="mtoc"${hs.length<=(innerWidth>=700?16:8)?' open':''}><summary>📑 이 장의 차례 <small>${hs.length}개 절 · 위에서부터 순서대로 읽어요</small></summary><ol>${hs.map((h,k)=>`<li${isQ(h)?' class="q"':''}><a href="#" data-sec="sec${k+1}">${esc(plain(h))}</a></li>`).join('')}</ol></details>`}
+    mt.innerHTML=`<details class="mtoc"${hs.length<=(innerWidth>=700?16:8)?' open':''}><summary>📑 이 장의 차례 <small>${hs.length}개 절 · 위에서부터 순서대로 읽어요</small></summary><ol>${hs.map((h,k)=>`<li${isQ(h)?' class="q"':/🧩/.test(h.textContent)?' class="ez"':''}><a href="#" data-sec="sec${k+1}">${esc(plain(h))}</a></li>`).join('')}</ol></details>`}
   /* 꼭 기억할 것 */
   const keys=[],seen=new Set();
   body.querySelectorAll('.box.warn>b:first-child,.box.tip>b:first-child').forEach(b=>{const t=plain(b).replace(/[:：]\s*$/,'').replace(/^(주의|팁|포인트|기억|핵심)\s*\d*\s*[:：]\s*/,'');if(t.length<2||seen.has(t))return;seen.add(t);const box=b.parentElement;if(!box.id)box.id='key'+keys.length;keys.push({t,id:box.id,w:box.classList.contains('warn')})});
+  body.querySelectorAll('.oneline').forEach((o,k)=>{const c2=o.cloneNode(true);const lb=c2.querySelector('b');if(lb)lb.remove();c2.querySelectorAll('rt').forEach(r=>r.remove());const t=c2.textContent.replace(/\s+/g,' ').trim();if(!t||seen.has(t))return;seen.add(t);if(!o.id)o.id='one'+k;keys.push({t,id:o.id,e:1})});
   if(keys.length>=2){const qh=[...hs].reverse().find(isQ);const d=document.createElement('section');d.className='keysum';
-    d.innerHTML=`<b>📌 꼭 기억할 것 <small>문제 풀기 전에 한 번 더 확인해요. 누르면 그 설명으로 가요.</small></b><ol>${keys.slice(0,10).map(k=>`<li class="${k.w?'w':''}"><a href="#" data-sec="${k.id}">${k.w?'⚠️ ':'💡 '}${esc(k.t)}</a></li>`).join('')}</ol>`;
+    d.innerHTML=`<b>📌 꼭 기억할 것 <small>문제 풀기 전에 한 번 더 확인해요. 누르면 그 설명으로 가요.</small></b><ol>${keys.slice(0,10).map(k=>`<li class="${k.w?'w':''}"><a href="#" data-sec="${k.id}">${k.e?'🧩 ':k.w?'⚠️ ':'💡 '}${esc(k.t)}</a></li>`).join('')}</ol>`;
     if(qh)qh.before(d);else body.append(d)}
   /* 용어 풀이 */
   const GL=window.NHGLOSS;if(GL){const left=new Set(Object.keys(GL));
